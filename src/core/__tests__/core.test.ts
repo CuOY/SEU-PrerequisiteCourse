@@ -304,6 +304,7 @@ describe('conflict engine & Stage-2 filtering', () => {
     expect(stats.totalCredits).toBe(7.25);
     // Week 13: algo (Tue 2-5 = 4) + mao (Tue 8-10 = 3) + pol (Thu 1-2 = 2) + engThu (1-12w = 0) = 9
     expect(stats.weeklyPeriods).toBe(9);
+    expect(stats.maxPeriod).toBe(13);
     expect(stats.conflictPairs).toHaveLength(0);
 
     const csv = generateSelectionCsv([algo, pol], '方案A');

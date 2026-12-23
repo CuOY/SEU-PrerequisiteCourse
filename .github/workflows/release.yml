@@ -59,4 +59,3 @@ jobs:
             dist/seu-xuanke-*.zip
             dist/release/seu-xuanke-bridge.user.js
             dist/release/xuanke-planner.html
-            dist/release/使用说明.txt

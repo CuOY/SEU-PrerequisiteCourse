@@ -413,7 +413,7 @@ export function computePlanStats(
   let weeklyPeriods = 0;
   let early8amCount = 0;
   let eveningCount = 0;
-  let maxPeriod = 10;
+  let maxPeriod = 13;
   let hasSaturday = false;
   let hasSunday = false;
 
@@ -449,7 +449,7 @@ export function computePlanStats(
     early8amCount,
     eveningCount,
     conflictPairs: findPlanInternalConflicts(selectedSections),
-    maxPeriod: maxPeriod > 10 ? Math.max(13, maxPeriod) : 10,
+    maxPeriod,
     hasSaturday,
     hasSunday,
   };
