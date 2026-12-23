@@ -1,0 +1,36 @@
+{
+  "name": "seu-xuanke-planner",
+  "version": "1.0.5",
+  "private": true,
+  "type": "module",
+  "description": "轻量化、可复现的高校选课辅助工具（纯前端 Web 排课器 + 油猴两阶段只读采集脚本，东大 newxk 开箱即用）",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:web": "vite build",
+    "build:singlefile": "vite build --config vite.singlefile.config.ts",
+    "build:userscript": "vite build --config vite.userscript.config.ts",
+    "build:release": "pnpm run build:singlefile && pnpm run build:userscript && node scripts/prepare-release.mjs",
+    "build": "pnpm run typecheck && pnpm run build:web && pnpm run build:release",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.8",
+    "@types/node": "^22.15.29",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.5.1",
+    "tailwindcss": "^4.1.8",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-singlefile": "^2.2.0",
+    "vitest": "^3.1.4"
+  }
+}

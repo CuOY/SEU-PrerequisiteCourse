@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import {
+  SCHEMA_VERSION,
+  buildOccupiedMap,
+  computeAvailableSlots,
+  computePlanStats,
+  detectAutoExclusiveGroups,
+  filterStage2Candidates,
+  parseTimePlaceString,
+  type CourseSnapshot,
+  type TeachingSection,
+} from '@core/index';
+import {
+  buildInitialStateFromSnapshot,
+  createEmptyPlannerState,
+  toggleSectionInIds,
+} from '@web/store/planner-store';
+
+function sec(
+  courseCode: string,
+  courseName: string,
+  sectionNo: string,
+  nature: TeachingSection['nature'],
+  credits: number,
+  rawTimePlace: string,
+  extra?: Partial<TeachingSection>,
+): TeachingSection {
+  return {
+    id: `${courseCode}#${sectionNo}`,
+    courseCode,
+    courseName,
+    sectionNo,
+    nature,
+    sourceTab: nature === 'pe' ? 'pe' : 'recommended',
+    credits,
+    department: '测试院系',
+    teachers: ['测试教师'],
+    sessions: parseTimePlaceString(rawTimePlace),
+    rawTimePlace,
+    capacity: 50,
+    enrolled: 0,
+    remaining: 50,
+    genderLimit: 'none',
+    remarks: [],
+    ...extra,
+  };
+}
+
+describe('clean-slate planner workflow', () => {
+  it('starts from an empty blank state with zero preloaded courses', () => {
+    const empty = createEmptyPlannerState();
+    expect(empty.meta.stage).toBe('empty');
+    expect(Object.keys(empty.sectionsById)).toHaveLength(0);
+    expect(empty.plans).toHaveLength(1);
+    expect(empty.plans[0].selectedIds).toHaveLength(0);
+  });
+
+  it('handles Stage 1 skeleton import, exclusive group swap, and Stage 2 dynamic slot unlock', () => {
+    const stage1Sections: TeachingSection[] = [
+      sec('B09T0011', '算法设计与分析', '03', 'compulsory', 3, '1-8周 星期二 3-4节 教四-102;9-16周 星期二 2-5节 教四-102'),
+      sec('BJSL0082', '操作系统', '03', 'compulsory', 4, '1-14周 星期一 6-7节 教四-201;1-14周 星期五 6-7节 教四-201'),
+      sec(
+        'BJSL0083',
+        '操作系统(全英文)',
+        '01',
+        'compulsory',
+        4,
+        '1-14周 星期一 6-7节 教四-203;1-14周 星期五 6-7节 教四-203;1-2周,9周,13周 星期六 6-9节 教四-203',
+        { isEnglish: true },
+      ),
+      sec('B17M0300', '高阶外语', '08', 'compulsory', 1, '1-12周 星期四 6-7节 教七-406'),
+      sec('B17M0300', '高阶外语', '04', 'compulsory', 1, '1-12周 星期一 1-2节 教七-409'),
+    ];
+
+    const snap: CourseSnapshot = {
+      schemaVersion: SCHEMA_VERSION,
+      meta: {
+        schoolId: 'seu',
+        schoolName: '东南大学',
+        semester: '2026-2027春',
+        batchName: '测试批次',
+        allowCrossCampus: false,
+        allowConflict: false,
+        capturedAt: new Date().toISOString(),
+        stage: 'stage1',
+      },
+      sections: stage1Sections,
+      exclusiveGroups: detectAutoExclusiveGroups(stage1Sections),
+    };
+
+    const state = buildInitialStateFromSnapshot(snap);
+    const groups = detectAutoExclusiveGroups(stage1Sections);
+    const initialSelected = state.plans[0].selectedIds.map((id) => state.sectionsById[id]);
+
+    expect(computePlanStats(initialSelected, 1).conflictPairs).toHaveLength(0);
+    expect(initialSelected.some((s) => s.courseCode === 'BJSL0082')).toBe(true);
+    expect(initialSelected.some((s) => s.id === 'B17M0300#08')).toBe(true);
+
+    // Stage 2 PE candidates (one on Thu 6-7 conflicts with Eng Thu 6-7; one on Mon 8-9 is free)
+    const peCandidates = [
+      sec('B18M0040', '体育IV', '62', 'pe', 0.5, '1-16周 星期一 8-9节 三号馆羽毛球', { sportName: '羽毛球课' }),
+      sec('B18M0040', '体育IV', '124', 'pe', 0.5, '1-16周 星期四 6-7节 三号馆羽毛球', { sportName: '羽毛球课' }),
+      sec('B18M0040', '体育IV', '80', 'pe', 0.5, '1-16周 星期二 6-7节 游泳馆', {
+        sportName: '游泳课',
+        genderLimit: 'male',
+      }),
+    ];
+
+    const occThu = buildOccupiedMap(initialSelected);
+    const resThuFemale = filterStage2Candidates(peCandidates, {
+      targetTabs: ['pe'],
+      occupiedMap: occThu,
+      excludeConflicts: true,
+      hideMaleOnly: true,
+    });
+    expect(resThuFemale.kept.map((s) => s.sectionNo)).toEqual(['62']);
+    expect(resThuFemale.droppedByConflict).toBe(1);
+    expect(resThuFemale.droppedByPreference).toBe(1);
+
+    // Switch Foreign Language to Mon 1-2 -> unlocks Thu 6-7 PE
+    const idsMon = toggleSectionInIds(state.plans[0].selectedIds, 'B17M0300#04', state.sectionsById, groups);
+    const occMon = buildOccupiedMap(idsMon.map((id) => state.sectionsById[id]));
+    const resMon = filterStage2Candidates(peCandidates, {
+      targetTabs: ['pe'],
+      occupiedMap: occMon,
+      excludeConflicts: true,
+      hideMaleOnly: false,
+    });
+    expect(resMon.kept).toHaveLength(3);
+    expect(computeAvailableSlots(occMon, resMon.kept)).toHaveLength(3);
+
+    // Swap OS CN -> OS EN via exclusive group
+    const idsEnOs = toggleSectionInIds(idsMon, 'BJSL0083#01', state.sectionsById, groups);
+    const selEnOs = idsEnOs.map((id) => state.sectionsById[id]);
+    expect(selEnOs.some((s) => s.courseCode === 'BJSL0082')).toBe(false);
+    expect(selEnOs.some((s) => s.courseCode === 'BJSL0083')).toBe(true);
+    expect(computePlanStats(selEnOs, 1).hasSaturday).toBe(true);
+  });
+});

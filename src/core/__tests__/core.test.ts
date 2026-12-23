@@ -1,0 +1,334 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildOccupiedMap,
+  computeAvailableSlots,
+  computePlanStats,
+  conflictsWithOccupiedMap,
+  detectAutoExclusiveGroups,
+  filterStage2Candidates,
+  findPlanInternalConflicts,
+  findSectionConflicts,
+  formatWeeksCompact,
+  generateCheatSheetText,
+  generateSelectionCsv,
+  parseTimePlaceString,
+  parseWeekExpression,
+  validateCourseSnapshot,
+  type TeachingSection,
+} from '../index';
+
+function makeSection(overrides: Partial<TeachingSection> & { rawTimePlace: string }): TeachingSection {
+  const courseCode = overrides.courseCode ?? 'TEST001';
+  const sectionNo = overrides.sectionNo ?? '01';
+  return {
+    id: overrides.id ?? `${courseCode}#${sectionNo}`,
+    courseCode,
+    courseName: overrides.courseName ?? '测试课程',
+    sectionNo,
+    nature: overrides.nature ?? 'compulsory',
+    sourceTab: overrides.sourceTab ?? 'recommended',
+    credits: overrides.credits ?? 2,
+    department: overrides.department ?? '计算机学院',
+    teachers: overrides.teachers ?? ['张老师'],
+    sessions: overrides.sessions ?? parseTimePlaceString(overrides.rawTimePlace),
+    rawTimePlace: overrides.rawTimePlace,
+    capacity: overrides.capacity ?? 50,
+    enrolled: overrides.enrolled ?? 0,
+    remaining: overrides.remaining ?? 50,
+    genderLimit: overrides.genderLimit ?? 'none',
+    remarks: overrides.remarks ?? [],
+    sportName: overrides.sportName,
+    generalCategory: overrides.generalCategory,
+    isEnglish: overrides.isEnglish,
+  };
+}
+
+describe('time-parser', () => {
+  it('parses contiguous, discrete, and odd/even week expressions', () => {
+    expect(parseWeekExpression('1-16周')).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    ]);
+    expect(parseWeekExpression('1-2周,9周,13周')).toEqual([1, 2, 9, 13]);
+    expect(parseWeekExpression('1-8周(单)')).toEqual([1, 3, 5, 7]);
+    expect(parseWeekExpression('2-8双周')).toEqual([2, 4, 6, 8]);
+    expect(parseWeekExpression('11周')).toEqual([11]);
+  });
+
+  it('formats week numbers compactly', () => {
+    expect(formatWeeksCompact([1, 2, 3, 4])).toBe('1-4周');
+    expect(formatWeeksCompact([1, 2, 9, 13])).toBe('1-2,9,13周');
+    expect(formatWeeksCompact([1, 3, 5, 7])).toBe('1-7单周');
+    expect(formatWeeksCompact([2, 4, 6, 8])).toBe('2-8双周');
+    expect(formatWeeksCompact([11])).toBe('11周');
+  });
+
+  it('parses SEU multi-segment split-week algorithm schedule', () => {
+    const raw =
+      '1-8周 星期二 3-4节 教四-10, 1-8周 星期四 3-4节 教四-10, 9-16周 星期二 2-5节 教四-102';
+    const sessions = parseTimePlaceString(raw);
+    expect(sessions).toHaveLength(3);
+    expect(sessions[0]).toMatchObject({
+      day: 2,
+      startPeriod: 3,
+      endPeriod: 4,
+      weekLabel: '1-8周',
+      room: '教四-10',
+    });
+    expect(sessions[1]).toMatchObject({
+      day: 4,
+      startPeriod: 3,
+      endPeriod: 4,
+      weekLabel: '1-8周',
+      room: '教四-10',
+    });
+    expect(sessions[2]).toMatchObject({
+      day: 2,
+      startPeriod: 2,
+      endPeriod: 5,
+      weekLabel: '9-16周',
+      room: '教四-102',
+    });
+  });
+
+  it('parses discrete Saturday weeks without splitting internal commas', () => {
+    const raw =
+      '1-14周 星期一 6-7节 教四-20;1-14周 星期五 6-7节 教四-20;1-2周,9周,13周 星期六 6-9节 教四-203';
+    const sessions = parseTimePlaceString(raw);
+    expect(sessions).toHaveLength(3);
+    expect(sessions[2]).toMatchObject({
+      day: 6,
+      startPeriod: 6,
+      endPeriod: 9,
+      weeks: [1, 2, 9, 13],
+      weekLabel: '1-2,9,13周',
+      room: '教四-203',
+    });
+  });
+
+  it('preserves multi-word PE venues with parentheses', () => {
+    const sessions = parseTimePlaceString(
+      '1-16周 星期一 3-4节 九龙湖其它 体育馆二楼东门厅（一）',
+    );
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({
+      day: 1,
+      startPeriod: 3,
+      endPeriod: 4,
+      room: '九龙湖其它 体育馆二楼东门厅（一）',
+    });
+  });
+
+  it('inherits week prefix for shorthand separated by 、', () => {
+    const sessions = parseTimePlaceString('1-8周 周二3-4节、周四3-4节');
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0].weeks).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(sessions[1].weeks).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(sessions[1].day).toBe(4);
+  });
+
+  it('parses omitted-inner-周 shorthand without swallowing preceding room numbers', () => {
+    const raw =
+      '1-10周 星期二 11-13节 教一-204,1-4,6-8,10-16周 星期三 3-4节 教二-101';
+    const sessions = parseTimePlaceString(raw);
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]).toMatchObject({
+      day: 2,
+      startPeriod: 11,
+      endPeriod: 13,
+      room: '教一-204',
+    });
+    expect(sessions[1]).toMatchObject({
+      day: 3,
+      startPeriod: 3,
+      endPeriod: 4,
+      weeks: [1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16],
+      room: '教二-101',
+    });
+  });
+});
+
+describe('conflict engine & Stage-2 filtering', () => {
+  const algo = makeSection({
+    courseCode: 'B09T0011',
+    courseName: '算法设计与分析',
+    credits: 3,
+    rawTimePlace:
+      '1-8周 星期二 3-4节 教四-102;1-8周 星期四 3-4节 教四-102;9-16周 星期二 2-5节 教四-102',
+  });
+  const mao = makeSection({
+    courseCode: 'B15M0160',
+    courseName: '毛概',
+    credits: 3,
+    rawTimePlace: '1-16周 星期二 8-10节 教四-102',
+  });
+  const pol = makeSection({
+    courseCode: 'B15M0100',
+    courseName: '形势与政策(4)',
+    credits: 0.25,
+    rawTimePlace: '13-16周 星期四 1-2节 教六-102',
+  });
+  const engThu = makeSection({
+    courseCode: 'B17M0300',
+    courseName: '高阶外语',
+    sectionNo: '08',
+    credits: 1,
+    rawTimePlace: '1-12周 星期四 6-7节 教七-406',
+  });
+  const engMon = makeSection({
+    courseCode: 'B17M0300',
+    courseName: '高阶外语',
+    sectionNo: '04',
+    credits: 1,
+    rawTimePlace: '1-12周 星期一 1-2节 教七-409',
+  });
+
+  it('detects exact partial-week conflict (13-16周 Thu period 2)', () => {
+    const archPractice = makeSection({
+      courseCode: 'B09H1030',
+      courseName: '计算机组成原理专题实践',
+      nature: 'elective',
+      credits: 1,
+      rawTimePlace: '9-16周 星期四 2-5节 教四-203',
+    });
+    const conflicts = findSectionConflicts(archPractice, [algo, mao, pol, engThu]);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].withSection.courseCode).toBe('B15M0100');
+    expect(conflicts[0].overlaps[0]).toEqual({
+      day: 4,
+      periods: [2],
+      weeks: [13, 14, 15, 16],
+    });
+  });
+
+  it('allows non-overlapping weeks in the exact same day/period', () => {
+    const firstHalf = makeSection({
+      courseCode: 'B13M0020',
+      courseName: '新中国史',
+      sectionNo: '06',
+      nature: 'limited',
+      rawTimePlace: '1-8周 星期一 11-12节 教四-303',
+    });
+    const secondHalf = makeSection({
+      courseCode: 'B15M1002',
+      courseName: '改革开放史',
+      sectionNo: '02',
+      nature: 'limited',
+      rawTimePlace: '9-16周 星期一 11-12节 教四-101',
+    });
+    expect(findPlanInternalConflicts([firstHalf, secondHalf])).toHaveLength(0);
+  });
+
+  it('dynamically unlocks Thu 6-7 PE classes when switching Foreign Language to Mon 1-2', () => {
+    const peThu67 = makeSection({
+      courseCode: 'B18M0040',
+      courseName: '体育IV',
+      sectionNo: '124',
+      nature: 'pe',
+      sourceTab: 'pe',
+      sportName: '羽毛球课',
+      credits: 0.5,
+      rawTimePlace: '1-16周 星期四 6-7节 三号馆羽毛球',
+    });
+    const peSwimMale = makeSection({
+      courseCode: 'B18M0040',
+      courseName: '体育IV',
+      sectionNo: '80',
+      nature: 'pe',
+      sourceTab: 'pe',
+      sportName: '游泳课',
+      credits: 0.5,
+      genderLimit: 'male',
+      rawTimePlace: '1-16周 星期二 6-7节 游泳馆',
+    });
+
+    const occWithEngThu = buildOccupiedMap([algo, mao, pol, engThu]);
+    expect(conflictsWithOccupiedMap(peThu67, occWithEngThu).length).toBeGreaterThan(0);
+    expect(conflictsWithOccupiedMap(peSwimMale, occWithEngThu)).toHaveLength(0);
+
+    const stage2WithThu = filterStage2Candidates([peThu67, peSwimMale], {
+      targetTabs: ['pe'],
+      occupiedMap: occWithEngThu,
+      excludeConflicts: true,
+      hideMaleOnly: true,
+    });
+    expect(stage2WithThu.kept).toHaveLength(0);
+    expect(stage2WithThu.droppedByConflict).toBe(1);
+    expect(stage2WithThu.droppedByPreference).toBe(1);
+
+    const occWithEngMon = buildOccupiedMap([algo, mao, pol, engMon]);
+    const stage2WithMon = filterStage2Candidates([peThu67, peSwimMale], {
+      targetTabs: ['pe'],
+      occupiedMap: occWithEngMon,
+      excludeConflicts: true,
+      hideMaleOnly: true,
+    });
+    expect(stage2WithMon.kept.map((s) => s.sectionNo)).toEqual(['124']);
+
+    const slots = computeAvailableSlots(occWithEngMon, [peThu67, peSwimMale]);
+    expect(slots.map((s) => s.slotKey)).toEqual(['2-6-7', '4-6-7']);
+  });
+
+  it('auto-detects bilingual OS and Four Histories exclusive groups', () => {
+    const osCn = makeSection({
+      courseCode: 'BJSL0082',
+      courseName: '操作系统',
+      rawTimePlace: '1-14周 星期一 6-7节 教四-201',
+    });
+    const osEn = makeSection({
+      courseCode: 'BJSL0083',
+      courseName: '操作系统(全英文)',
+      rawTimePlace: '1-14周 星期一 6-7节 教四-203',
+    });
+    const h1 = makeSection({
+      courseCode: 'B13M0020',
+      courseName: '新中国史',
+      nature: 'limited',
+      rawTimePlace: '1-8周 星期一 11-12节 教四-303',
+    });
+    const h2 = makeSection({
+      courseCode: 'B15M1002',
+      courseName: '改革开放史',
+      nature: 'limited',
+      rawTimePlace: '1-8周 星期一 11-12节 教四-101',
+    });
+
+    const groups = detectAutoExclusiveGroups([osCn, osEn, h1, h2]);
+    expect(groups).toHaveLength(2);
+    expect(groups.some((g) => g.courseCodes.includes('BJSL0082') && g.courseCodes.includes('BJSL0083'))).toBe(true);
+    expect(groups.some((g) => g.courseCodes.includes('B13M0020') && g.courseCodes.includes('B15M1002'))).toBe(true);
+  });
+
+  it('computes accurate plan stats and exports valid CSV/text/snapshot', () => {
+    const stats = computePlanStats([algo, mao, pol, engThu], 13);
+    expect(stats.courseCount).toBe(4);
+    expect(stats.totalCredits).toBe(7.25);
+    // Week 13: algo (Tue 2-5 = 4) + mao (Tue 8-10 = 3) + pol (Thu 1-2 = 2) + engThu (1-12w = 0) = 9
+    expect(stats.weeklyPeriods).toBe(9);
+    expect(stats.conflictPairs).toHaveLength(0);
+
+    const csv = generateSelectionCsv([algo, pol], '方案A');
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv).toContain('B09T0011');
+    expect(csv).toContain('算法设计与分析');
+
+    const text = generateCheatSheetText([algo, pol], '方案A');
+    expect(text).toContain('B09T0011 [01]');
+    expect(text).toContain('3.25 学分');
+
+    const validation = validateCourseSnapshot({
+      schemaVersion: '1.0.0',
+      meta: {
+        schoolId: 'seu',
+        schoolName: '东南大学',
+        semester: '2026-2027春',
+        batchName: '预选课',
+        allowCrossCampus: false,
+        allowConflict: false,
+        capturedAt: new Date().toISOString(),
+        stage: 'stage1',
+      },
+      sections: [algo],
+    });
+    expect(validation.ok).toBe(true);
+  });
+});

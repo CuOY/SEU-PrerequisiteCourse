@@ -1,0 +1,961 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  buildOccupiedMap,
+  computeAvailableSlots,
+  computePlanStats,
+  detectAutoExclusiveGroups,
+  validateCourseSnapshot,
+  type ExclusiveGroup,
+  type Stage2FilterQuery,
+  type TeachingSection,
+} from '@core/index';
+import { bridgeClient, type BridgeClientState } from '@web/bridge/client';
+import {
+  buildInitialStateFromSnapshot,
+  buildSnapshotFromState,
+  clearPersistedState,
+  createEmptyPlannerState,
+  loadPersistedState,
+  pickDefaultCompulsoryIds,
+  savePersistedState,
+  toggleSectionInIds,
+  type PlannerPersistedState,
+  type SavedPlan,
+} from '@web/store/planner-store';
+import { BridgeGuideModal } from '@web/components/BridgeGuideModal';
+import { ChecklistModal } from '@web/components/ChecklistModal';
+import { DetailPanel } from '@web/components/DetailPanel';
+import { SkeletonPanel } from '@web/components/SkeletonPanel';
+import { Stage2Panel } from '@web/components/Stage2Panel';
+import { TimetableGrid } from '@web/components/TimetableGrid';
+import {
+  AlertTriangle,
+  BookOpen,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Copy,
+  Download,
+  DownloadCloud,
+  FileUp,
+  Layers,
+  Plus,
+  Printer,
+  Radio,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+
+type SideTab = 'skeleton' | 'stage2' | 'detail';
+
+export function App() {
+  const [state, setState] = useState<PlannerPersistedState>(() => loadPersistedState());
+  const [bridgeState, setBridgeState] = useState<BridgeClientState>(() =>
+    bridgeClient.getState(),
+  );
+
+  const [sideTab, setSideTab] = useState<SideTab>('skeleton');
+  const [weekFilter, setWeekFilter] = useState<number>(0);
+  const [showSaturday, setShowSaturday] = useState<boolean>(true);
+  const [showSunday, setShowSunday] = useState<boolean>(false);
+  const [showAvailableSlots, setShowAvailableSlots] = useState<boolean>(true);
+  const [activeSlotFilter, setActiveSlotFilter] = useState<string>('all');
+  const [highlightedSectionId, setHighlightedSectionId] = useState<string | null>(null);
+
+  const [isPullingStage1, setIsPullingStage1] = useState(false);
+  const [isPullingStage2, setIsPullingStage2] = useState(false);
+  const [notice, setNotice] = useState<{ type: 'ok' | 'err' | 'info'; text: string } | null>(null);
+
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [bridgeGuideOpen, setBridgeGuideOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    bridgeClient.mount();
+    const unsub = bridgeClient.subscribe(setBridgeState);
+    return () => {
+      unsub();
+      bridgeClient.unmount();
+    };
+  }, []);
+
+  useEffect(() => {
+    savePersistedState(state);
+  }, [state]);
+
+  const showNotice = (type: 'ok' | 'err' | 'info', text: string) => {
+    setNotice({ type, text });
+  };
+
+  const activePlan: SavedPlan = useMemo(() => {
+    return state.plans.find((p) => p.id === state.activePlanId) ?? state.plans[0];
+  }, [state.plans, state.activePlanId]);
+
+  const allSections = useMemo(() => Object.values(state.sectionsById), [state.sectionsById]);
+
+  const allExclusiveGroups = useMemo<ExclusiveGroup[]>(() => {
+    const auto = detectAutoExclusiveGroups(allSections);
+    return [...auto, ...state.customExclusiveGroups];
+  }, [allSections, state.customExclusiveGroups]);
+
+  const selectedIdsSet = useMemo(() => new Set(activePlan.selectedIds), [activePlan.selectedIds]);
+
+  const selectedSections = useMemo(() => {
+    return activePlan.selectedIds
+      .map((id) => state.sectionsById[id])
+      .filter((s): s is TeachingSection => Boolean(s));
+  }, [activePlan.selectedIds, state.sectionsById]);
+
+  const occupiedMap = useMemo(() => buildOccupiedMap(selectedSections), [selectedSections]);
+
+  const planStats = useMemo(
+    () => computePlanStats(selectedSections, weekFilter),
+    [selectedSections, weekFilter],
+  );
+
+  // Compute conflict-free open slots from cached Stage-2 candidates (PE + electives + general)
+  const stage2Pool = useMemo(
+    () =>
+      allSections.filter(
+        (s) => s.nature === 'pe' || s.nature === 'elective' || s.nature === 'general',
+      ),
+    [allSections],
+  );
+
+  const availableSlots = useMemo(
+    () => computeAvailableSlots(occupiedMap, stage2Pool),
+    [occupiedMap, stage2Pool],
+  );
+
+  const detailSection = highlightedSectionId ? state.sectionsById[highlightedSectionId] ?? null : null;
+
+  const updateActivePlanIds = (updater: (prevIds: string[]) => string[]) => {
+    setState((prev) => ({
+      ...prev,
+      plans: prev.plans.map((p) =>
+        p.id === activePlan.id
+          ? { ...p, selectedIds: updater(p.selectedIds), updatedAt: new Date().toISOString() }
+          : p,
+      ),
+    }));
+  };
+
+  const handleToggleSection = (sectionId: string) => {
+    updateActivePlanIds((prevIds) =>
+      toggleSectionInIds(prevIds, sectionId, state.sectionsById, allExclusiveGroups),
+    );
+    setHighlightedSectionId(sectionId);
+  };
+
+  const handleSelectSectionDetail = (sectionId: string) => {
+    setHighlightedSectionId(sectionId);
+    setSideTab('detail');
+  };
+
+  const handleClickAvailableSlot = (slotKey: string) => {
+    setActiveSlotFilter((prev) => (prev === slotKey ? 'all' : slotKey));
+    setSideTab('stage2');
+  };
+
+  const ensureLivePortalReady = async (): Promise<boolean> => {
+    if (bridgeState.portalOnline) return true;
+    if (!bridgeState.userscriptInstalled) return false;
+    try {
+      const hb = await bridgeClient.ping();
+      return Boolean(hb.portalOnline);
+    } catch {
+      return false;
+    }
+  };
+
+  // Stage 1: pull compulsory + limited skeleton strictly from live portal
+  const handlePullStage1 = async () => {
+    setIsPullingStage1(true);
+    try {
+      const isLive = await ensureLivePortalReady();
+      if (!isLive) {
+        showNotice(
+          'err',
+          '未检测到在线的东大选课页：请先登录 https://newxk.urp.seu.edu.cn/ 并点击一次「系统推荐课程」，再回来点击拉取（也可点右上角「导入 JSON」载入已有快照）。',
+        );
+        return;
+      }
+      const snapshot = await bridgeClient.fetchStage1();
+      if (snapshot.sections.length === 0) {
+        showNotice(
+          'err',
+          '未拉取到必选/限选课程：请先在东大选课页点一下「系统推荐课程」让油猴学习接口模板，再重试。',
+        );
+        return;
+      }
+      setState(buildInitialStateFromSnapshot(snapshot));
+      showNotice('ok', `已从选课页拉取第 1 阶段快照（${snapshot.sections.length} 条教学班）。`);
+      setActiveSlotFilter('all');
+    } catch (err) {
+      showNotice('err', (err as Error).message);
+    } finally {
+      setIsPullingStage1(false);
+    }
+  };
+
+  // Stage 2: on-demand conflict-free & preference-filtered pull strictly from live portal
+  const handlePullStage2 = async (query: Stage2FilterQuery) => {
+    setIsPullingStage2(true);
+    try {
+      const isLive = await ensureLivePortalReady();
+      if (!isLive) {
+        showNotice(
+          'err',
+          '未检测到在线的东大选课页：请确认选课页面仍处于登录状态，且已点开过目标栏目（如「体育项目」「通选课」），再重试。',
+        );
+        return;
+      }
+      const result = await bridgeClient.fetchStage2(query);
+
+      setState((prev) => {
+        const merged = { ...prev.sectionsById };
+        for (const sec of result.sections) {
+          merged[sec.id] = sec;
+        }
+        return {
+          ...prev,
+          sectionsById: merged,
+          lastStage2Stats: result.stats,
+        };
+      });
+
+      setActiveSlotFilter('all');
+      showNotice(
+        'ok',
+        `已从选课页完成第 2 阶段按需拉取：扫描 ${result.stats.scannedRaw} 条，剔除冲突 ${result.stats.droppedByConflict} 条，保留 ${result.stats.keptAfterFilter} 条并已缓存到本地。`,
+      );
+    } catch (err) {
+      showNotice('err', (err as Error).message);
+    } finally {
+      setIsPullingStage2(false);
+    }
+  };
+
+  const handleResetAll = () => {
+    if (
+      allSections.length > 0 &&
+      !window.confirm('确认清空当前所有已拉取的课程与排课方案，恢复到空白初始状态？')
+    ) {
+      return;
+    }
+    clearPersistedState();
+    setState(createEmptyPlannerState());
+    setHighlightedSectionId(null);
+    setActiveSlotFilter('all');
+    setSideTab('skeleton');
+    showNotice('info', '已清空本地缓存与方案，回到全新空白状态。');
+  };
+
+  // Multi-plan management
+  const handleCreatePlan = (duplicateCurrent: boolean) => {
+    const idx = state.plans.length + 1;
+    const letter = String.fromCharCode(64 + ((idx - 1) % 26) + 1);
+    const id = `plan-${Date.now()}`;
+    const newPlan: SavedPlan = {
+      id,
+      name: duplicateCurrent ? `${activePlan.name} 副本` : `方案 ${letter}`,
+      selectedIds: duplicateCurrent
+        ? [...activePlan.selectedIds]
+        : pickDefaultCompulsoryIds(allSections, allExclusiveGroups),
+      updatedAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      plans: [...prev.plans, newPlan],
+      activePlanId: id,
+    }));
+  };
+
+  const handleRenameActivePlan = () => {
+    const nextName = window.prompt('输入新方案名称：', activePlan.name);
+    if (!nextName || !nextName.trim()) return;
+    setState((prev) => ({
+      ...prev,
+      plans: prev.plans.map((p) =>
+        p.id === activePlan.id ? { ...p, name: nextName.trim() } : p,
+      ),
+    }));
+  };
+
+  const handleDeletePlan = (planId: string) => {
+    if (state.plans.length <= 1) return;
+    setState((prev) => {
+      const remaining = prev.plans.filter((p) => p.id !== planId);
+      return {
+        ...prev,
+        plans: remaining,
+        activePlanId: prev.activePlanId === planId ? remaining[0].id : prev.activePlanId,
+      };
+    });
+  };
+
+  // JSON Snapshot Export / Import
+  const handleExportSnapshot = () => {
+    const snapshot = buildSnapshotFromState(state);
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `xuanke-snapshot-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showNotice('ok', `已导出标准课程快照 JSON（共 ${snapshot.sections.length} 条教学班）。`);
+  };
+
+  const handleImportJsonFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const raw = JSON.parse(text) as unknown;
+      const validated = validateCourseSnapshot(raw);
+      if (!validated.ok) {
+        showNotice('err', `JSON 导入失败：${validated.error}`);
+        return;
+      }
+      setState(buildInitialStateFromSnapshot(validated.snapshot));
+      setActiveSlotFilter('all');
+      showNotice(
+        'ok',
+        `已成功导入快照「${validated.snapshot.meta.batchName}」（${validated.snapshot.sections.length} 条教学班）。`,
+      );
+    } catch (err) {
+      showNotice('err', `无法解析 JSON 文件：${(err as Error).message}`);
+    }
+  };
+
+  const handleExportProbe = async () => {
+    const probe = await bridgeClient.exportProbe();
+    const jsonText = JSON.stringify(probe, null, 2);
+    try {
+      await navigator.clipboard.writeText(jsonText);
+    } catch {
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `seu-probe-anonymized-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  };
+
+  const effectiveShowSat = showSaturday || planStats.hasSaturday;
+  const effectiveShowSun = showSunday || planStats.hasSunday;
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-10">
+      {/* Hidden JSON file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportJsonFile(f);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Top Header */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+        <div className="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Calendar className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 truncate">
+                  SEU 选课辅助排课器
+                </h1>
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  {state.meta.batchName}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 flex items-center gap-2 flex-wrap">
+                {state.meta.program && <span>{state.meta.program}</span>}
+                {state.meta.campus && <span>· {state.meta.campus}</span>}
+                {state.meta.selectionWindow && (
+                  <span className="font-mono">· 窗口 {state.meta.selectionWindow}</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Bridge status pill */}
+            <button
+              type="button"
+              onClick={() => setBridgeGuideOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                bridgeState.portalOnline
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  : bridgeState.userscriptInstalled
+                    ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  bridgeState.portalOnline
+                    ? 'bg-emerald-500'
+                    : bridgeState.userscriptInstalled
+                      ? 'bg-amber-500'
+                      : 'bg-slate-400'
+                }`}
+              />
+              {bridgeState.portalOnline
+                ? `油猴已联动 (${bridgeState.heartbeat?.capturedCount ?? 0}条)`
+                : bridgeState.userscriptInstalled
+                  ? '油猴就绪 · 等待选课页'
+                  : '未检测到油猴 · 查看配置'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <FileUp className="w-3.5 h-3.5" />
+              导入 JSON
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportSnapshot}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              备份快照
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setChecklistOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              选课清单 / CSV
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/50 cursor-pointer"
+              title="清空本地课程缓存与方案，从头开始"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              清空重置
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+              title="打印或另存为 PDF"
+            >
+              <Printer className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-[1440px] mx-auto px-4 pt-4 space-y-4">
+        {/* Toast Notice */}
+        {notice && (
+          <div
+            className={`rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3 border no-print ${
+              notice.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : notice.type === 'err'
+                  ? 'bg-red-50 border-red-200 text-red-900'
+                  : 'bg-blue-50 border-blue-200 text-blue-900'
+            }`}
+          >
+            <span>{notice.text}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="text-current opacity-60 hover:opacity-100 cursor-pointer shrink-0"
+            >
+              关闭
+            </button>
+          </div>
+        )}
+
+        {/* Multi-Plan Switcher + KPI Strip */}
+        <section className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-2xs print-flat space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 no-print">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {state.plans.map((plan) => {
+                const isActive = plan.id === activePlan.id;
+                return (
+                  <div
+                    key={plan.id}
+                    className={`inline-flex items-center rounded-lg border text-xs font-medium transition ${
+                      isActive
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setState((prev) => ({ ...prev, activePlanId: plan.id }))}
+                      onDoubleClick={isActive ? handleRenameActivePlan : undefined}
+                      className="px-3 py-1.5 cursor-pointer"
+                      title={isActive ? '双击重命名方案' : '切换到此方案'}
+                    >
+                      {plan.name}
+                    </button>
+                    {state.plans.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePlan(plan.id)}
+                        className={`pr-2 pl-0.5 py-1.5 opacity-60 hover:opacity-100 cursor-pointer ${
+                          isActive ? 'text-white' : 'text-slate-500'
+                        }`}
+                        title="删除此方案"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => handleCreatePlan(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
+                title="复制当前方案进行对比"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                复制方案
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCreatePlan(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                新建方案
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRenameActivePlan}
+              className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              重命名当前方案
+            </button>
+          </div>
+
+          {/* KPI stats */}
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2 border-t border-slate-100">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2">
+              <div className="text-[11px] text-slate-500">已选门数 / 学分</div>
+              <div className="mt-0.5 flex items-baseline gap-1.5">
+                <span className="text-lg font-bold tabular-nums text-slate-900">
+                  {planStats.courseCount} 门
+                </span>
+                <span className="text-xs font-semibold text-blue-700 tabular-nums">
+                  {planStats.totalCredits} 分
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2">
+              <div className="text-[11px] text-slate-500">
+                {weekFilter === 0 ? '第 1 周常态节数' : `第 ${weekFilter} 周节数`}
+              </div>
+              <div className="mt-0.5 flex items-baseline gap-1.5">
+                <span className="text-lg font-bold tabular-nums text-slate-900">
+                  {planStats.weeklyPeriods} 节
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  早八 {planStats.early8amCount} · 晚课 {planStats.eveningCount}
+                </span>
+              </div>
+            </div>
+
+            <div
+              className={`rounded-xl border px-3 py-2 ${
+                planStats.conflictPairs.length === 0
+                  ? 'bg-emerald-50/70 border-emerald-200'
+                  : 'bg-red-50 border-red-200'
+              }`}
+            >
+              <div className="text-[11px] text-slate-500">时间冲突校验</div>
+              <div className="mt-0.5 flex items-baseline gap-1.5">
+                <span
+                  className={`text-lg font-bold tabular-nums ${
+                    planStats.conflictPairs.length === 0 ? 'text-emerald-700' : 'text-red-600'
+                  }`}
+                >
+                  {planStats.conflictPairs.length === 0
+                    ? '0 冲突'
+                    : `${planStats.conflictPairs.length} 处冲突`}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2">
+              <div className="text-[11px] text-slate-500">无冲突候选空槽</div>
+              <div className="mt-0.5 flex items-baseline gap-1.5">
+                <span className="text-lg font-bold tabular-nums text-emerald-700">
+                  {availableSlots.length} 个时段
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {stage2Pool.length > 0 ? `已缓存 ${stage2Pool.length} 班` : '待第2阶段拉取'}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 col-span-2 lg:col-span-1">
+              <div className="text-[11px] text-slate-500">轮次规则</div>
+              <div className="mt-1 text-xs font-medium text-slate-700">
+                跨校区：{state.meta.allowCrossCampus ? '允许' : '不可'} · 冲突：
+                {state.meta.allowConflict ? '允许' : '不可'}
+              </div>
+            </div>
+          </div>
+
+          {/* Conflict Alert Banner */}
+          {planStats.conflictPairs.length > 0 && (
+            <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800 space-y-1">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                当前方案检测到时间冲突（请调整教学班或移出冲突课程）：
+              </div>
+              {planStats.conflictPairs.map((pair, idx) => (
+                <div key={idx} className="text-[11px]">
+                  • 《{pair.sectionA.courseName}》[{pair.sectionA.sectionNo}] 与 《
+                  {pair.sectionB.courseName}》[{pair.sectionB.sectionNo}] 重叠
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Main 12-Col Workspace */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          {/* Left: Timetable Card (8 cols) */}
+          <section className="xl:col-span-8 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs print-flat">
+            {/* Week Switcher & Grid Controls */}
+            <div className="px-4 py-3 border-b border-slate-200 space-y-2.5 no-print">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900">
+                    周课表视图（{activePlan.name}）
+                  </h2>
+                  <span className="text-[11px] text-slate-500">
+                    第 1–{planStats.maxPeriod} 节 · 点击课程查看详情或换班
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={showAvailableSlots}
+                      onChange={(e) => setShowAvailableSlots(e.target.checked)}
+                      className="accent-emerald-600"
+                    />
+                    高亮可选空槽
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={effectiveShowSat}
+                      onChange={(e) => setShowSaturday(e.target.checked)}
+                      className="accent-blue-600"
+                    />
+                    周六
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={effectiveShowSun}
+                      onChange={(e) => setShowSunday(e.target.checked)}
+                      className="accent-blue-600"
+                    />
+                    周日
+                  </label>
+                </div>
+              </div>
+
+              {/* Week pills */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setWeekFilter((w) => (w <= 0 ? 16 : w - 1))}
+                  className="p-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 shrink-0 cursor-pointer"
+                  title="上一周"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWeekFilter(0)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium shrink-0 transition cursor-pointer ${
+                    weekFilter === 0
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  全部周
+                </button>
+                {Array.from({ length: 16 }, (_, i) => i + 1).map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setWeekFilter(w)}
+                    className={`w-7 py-1 rounded-md text-xs font-medium shrink-0 tabular-nums transition cursor-pointer ${
+                      weekFilter === w
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {w}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setWeekFilter((w) => (w >= 16 ? 0 : w + 1))}
+                  className="p-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 shrink-0 cursor-pointer"
+                  title="下一周"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {allSections.length === 0 ? (
+              <div className="p-8 sm:p-12 text-center space-y-5">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mx-auto">
+                  <DownloadCloud className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <h3 className="text-base font-bold text-slate-900">开始你的两阶段选课排课</h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    当前为空白工作台。请先在另一个标签页登录东南大学选课系统并点开一次「系统推荐课程」（如需拉体育/通选也顺手各点开一次），然后直接在这里拉取属于你的真实课程。
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-2xl mx-auto text-left text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="font-semibold text-slate-800">1. 拉取必选/限选</div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      只读获取你的专业推荐必修与限选，快速确定主课骨架。
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="font-semibold text-slate-800">2. 逐类按空槽拉取</div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      建议每次先拉一类（如体育），选定上表后再拉下一类（任选/通选），自动避开已选时段。
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="font-semibold text-slate-800">3. 导出选课清单</div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      保存多套对比方案，一键复制课程号与班号或导出 CSV。
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={isPullingStage1}
+                    onClick={() => void handlePullStage1()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer shadow-xs"
+                  >
+                    <DownloadCloud className="w-4 h-4" />
+                    {isPullingStage1
+                      ? '正在从选课页拉取…'
+                      : '第 1 阶段：从已登录选课页拉取必选/限选'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <FileUp className="w-4 h-4" />
+                    导入已有 JSON 快照
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <TimetableGrid
+                selectedSections={selectedSections}
+                weekFilter={weekFilter}
+                maxPeriod={planStats.maxPeriod}
+                showSaturday={effectiveShowSat}
+                showSunday={effectiveShowSun}
+                availableSlots={availableSlots}
+                showAvailableSlots={showAvailableSlots}
+                activeSlotFilter={activeSlotFilter}
+                highlightedSectionId={highlightedSectionId}
+                conflictPairs={planStats.conflictPairs}
+                onSelectSection={handleSelectSectionDetail}
+                onClickAvailableSlot={handleClickAvailableSlot}
+              />
+            )}
+          </section>
+
+          {/* Right: 3-Tab Action & Filtering Workbench (4 cols) */}
+          <aside className="xl:col-span-4 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs no-print">
+            <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/70">
+              <button
+                type="button"
+                onClick={() => setSideTab('skeleton')}
+                className={`py-2.5 px-2 text-xs font-semibold inline-flex items-center justify-center gap-1 border-b-2 transition cursor-pointer ${
+                  sideTab === 'skeleton'
+                    ? 'border-blue-600 text-blue-700 bg-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                1.必选骨架
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab('stage2')}
+                className={`py-2.5 px-2 text-xs font-semibold inline-flex items-center justify-center gap-1 border-b-2 transition cursor-pointer ${
+                  sideTab === 'stage2'
+                    ? 'border-emerald-600 text-emerald-700 bg-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                2.按需拉取
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab('detail')}
+                className={`py-2.5 px-2 text-xs font-semibold inline-flex items-center justify-center gap-1 border-b-2 transition cursor-pointer ${
+                  sideTab === 'detail'
+                    ? 'border-slate-900 text-slate-900 bg-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                详情
+              </button>
+            </div>
+
+            <div className="p-3.5 max-h-[780px] overflow-y-auto">
+              {sideTab === 'skeleton' && (
+                <SkeletonPanel
+                  allSections={allSections}
+                  selectedIds={selectedIdsSet}
+                  selectedSections={selectedSections}
+                  allExclusiveGroups={allExclusiveGroups}
+                  portalOnline={bridgeState.portalOnline}
+                  isPullingStage1={isPullingStage1}
+                  onPullStage1={() => void handlePullStage1()}
+                  onToggleSection={handleToggleSection}
+                  onSelectSectionDetail={handleSelectSectionDetail}
+                  onAddExclusiveGroup={(g) =>
+                    setState((prev) => ({
+                      ...prev,
+                      customExclusiveGroups: [...prev.customExclusiveGroups, g],
+                    }))
+                  }
+                  onDeleteCustomGroup={(id) =>
+                    setState((prev) => ({
+                      ...prev,
+                      customExclusiveGroups: prev.customExclusiveGroups.filter((g) => g.id !== id),
+                    }))
+                  }
+                />
+              )}
+
+              {sideTab === 'stage2' && (
+                <Stage2Panel
+                  allSections={allSections}
+                  selectedIds={selectedIdsSet}
+                  selectedSections={selectedSections}
+                  occupiedMap={occupiedMap}
+                  allExclusiveGroups={allExclusiveGroups}
+                  availableSlots={availableSlots}
+                  activeSlotFilter={activeSlotFilter}
+                  onChangeSlotFilter={setActiveSlotFilter}
+                  portalOnline={bridgeState.portalOnline}
+                  isPullingStage2={isPullingStage2}
+                  lastStage2Stats={state.lastStage2Stats}
+                  onPullStage2={(q) => void handlePullStage2(q)}
+                  onToggleSection={handleToggleSection}
+                  onSelectSectionDetail={handleSelectSectionDetail}
+                />
+              )}
+
+              {sideTab === 'detail' && (
+                <DetailPanel
+                  section={detailSection}
+                  allSections={allSections}
+                  selectedIds={selectedIdsSet}
+                  selectedSections={selectedSections}
+                  allExclusiveGroups={allExclusiveGroups}
+                  onToggleSection={handleToggleSection}
+                  onSelectSectionDetail={handleSelectSectionDetail}
+                />
+              )}
+            </div>
+          </aside>
+        </div>
+
+        {/* Footer note */}
+        <footer className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2 px-1 no-print">
+          <span>
+            纯本地运行 · 只读采集绝不触发选课/退选 · 支持 GitHub Release 离线单文件 HTML 与 GitHub Pages 在线运行
+          </span>
+          <button
+            type="button"
+            onClick={() => setBridgeGuideOpen(true)}
+            className="inline-flex items-center gap-1 text-slate-500 hover:text-blue-600 cursor-pointer"
+          >
+            <Radio className="w-3 h-3" />
+            桥接诊断与脱敏样本导出
+          </button>
+        </footer>
+      </main>
+
+      {/* Modals */}
+      <ChecklistModal
+        open={checklistOpen}
+        planName={activePlan.name}
+        meta={state.meta}
+        sections={selectedSections}
+        onClose={() => setChecklistOpen(false)}
+      />
+
+      <BridgeGuideModal
+        open={bridgeGuideOpen}
+        bridgeState={bridgeState}
+        onRefreshHandshake={() => bridgeClient.sendHandshake()}
+        onPingPortal={async () => {
+          const t0 = performance.now();
+          const hb = await bridgeClient.ping();
+          const ms = Math.round(performance.now() - t0);
+          return `双向连通成功！往返耗时 ${ms}ms · 选课页油猴 v${hb.version} · 已学习栏目：${hb.learnedTabs.join(', ') || '无'} · 已捕获 ${hb.capturedCount} 条。`;
+        }}
+        onExportProbe={handleExportProbe}
+        onClose={() => setBridgeGuideOpen(false)}
+      />
+    </div>
+  );
+}

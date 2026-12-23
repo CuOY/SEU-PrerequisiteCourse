@@ -1,0 +1,62 @@
+name: Build & Publish GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.5)'
+        required: true
+        default: 'v1.0.5'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm run typecheck
+      - run: pnpm run test
+      - run: pnpm run build:release
+      - name: Package release archive
+        env:
+          TAG_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          cd dist/release
+          zip -r "../seu-xuanke-${TAG_NAME}.zip" xuanke-planner.html seu-xuanke-bridge.user.js 使用说明.txt
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: "SEU 选课辅助排课器 ${{ github.event.inputs.tag || github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            ### 双入口使用方式（纯只读 · 零后端 · 绝不抢课）
+
+            #### 方式一：在线免配置版（推荐）
+            1. 浏览器安装 **Tampermonkey（篡改猴）**，并在扩展详情中开启 **「允许用户脚本」**；
+            2. 点击一键安装油猴脚本：[seu-xuanke-bridge.user.js](https://github.com/weier1493/SEU-PrerequisiteCourse/releases/latest/download/seu-xuanke-bridge.user.js)；
+            3. 登录东南大学选课页（`https://newxk.urp.seu.edu.cn/`），点开要拉取的栏目第 1 页（系统推荐/体育/通选），再打开在线排课器：
+               👉 **https://weier1493.github.io/SEU-PrerequisiteCourse/**（也可直接点选课页右下角油猴浮窗的「打开在线排课器」按钮）。
+
+            #### 方式二：本地离线单文件版
+            1. 下载下方附件中的 `seu-xuanke-*.zip` 并解压（含 `seu-xuanke-bridge.user.js`、`xuanke-planner.html` 与 `使用说明.txt`）；
+            2. 在浏览器扩展管理 → Tampermonkey 详情中同时开启 **「允许用户脚本」** 与 **「允许访问文件网址」**；
+            3. 拖入 `seu-xuanke-bridge.user.js` 安装，登录选课页后直接双击 `xuanke-planner.html`（请保留文件名不要重命名）。
+          files: |
+            dist/seu-xuanke-*.zip
+            dist/release/seu-xuanke-bridge.user.js
+            dist/release/xuanke-planner.html
+            dist/release/使用说明.txt
