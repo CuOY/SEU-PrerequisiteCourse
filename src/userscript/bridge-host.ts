@@ -6,11 +6,11 @@ import {
 } from '@core/schema';
 import type { PortalAdapter } from './adapters/types';
 
-const GM_KEY_HEARTBEAT = 'xuanke_bridge_heartbeat_v1';
-const GM_KEY_REQUEST = 'xuanke_bridge_request_v1';
-const GM_KEY_RESPONSE = 'xuanke_bridge_response_v1';
+const GM_KEY_HEARTBEAT = 'xuanke_bridge_heartbeat_local110';
+const GM_KEY_REQUEST = 'xuanke_bridge_request_local110';
+const GM_KEY_RESPONSE = 'xuanke_bridge_response_local110';
 
-export const SCRIPT_VERSION = '1.0.6';
+export const SCRIPT_VERSION = '1.1.0';
 
 const EVENT_WEB_TO_TM = 'xuanke-bridge:web->tm';
 const EVENT_TM_TO_WEB = 'xuanke-bridge:tm->web';
@@ -119,7 +119,7 @@ export function startPortalBridgeHost(
           });
           return;
         }
-        onActivity?.(`收到排课器请求：正在按空槽拉取 ${req.payload.targetTabs.join(', ')}…`);
+        onActivity?.(`收到排课器请求：正在按栏目拉取 ${req.payload.targetTabs.join(', ')}…`);
         const stage2 = await adapter.fetchStage2(req.payload);
         pushHeartbeat();
         onActivity?.(
@@ -189,7 +189,7 @@ export function startPortalBridgeHost(
 
 /**
  * Runs on the Web Planner tab (localhost / GitHub Pages / local file:// xuanke-planner.html)
- * ONLY when `<meta name="xuanke-planner-app" content="seu-xuanke-v1" />` is present.
+ * ONLY when `<meta name="xuanke-planner-app" content="seu-xuanke-local-1.1" />` is present.
  * Bridges page Main World `window.postMessage` <-> Tampermonkey `GM_*` cross-tab storage.
  */
 export function startWebBridgeRelay(): boolean {

@@ -37,22 +37,9 @@ export function buildOccupiedMap(sections: TeachingSection[]): OccupiedSlotMap {
   return map;
 }
 
-function intersectSorted(a: number[], b: number[]): number[] {
-  const res: number[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      res.push(a[i]);
-      i++;
-      j++;
-    } else if (a[i] < b[j]) {
-      i++;
-    } else {
-      j++;
-    }
-  }
-  return res;
+function intersectWeeks(a: number[], b: number[]): number[] {
+  const other = new Set(b);
+  return [...new Set(a.filter(w => other.has(w)))].sort((x,y) => x-y);
 }
 
 export interface SessionOverlap {
@@ -70,7 +57,7 @@ export function checkSessionOverlap(
   const pEnd = Math.min(a.endPeriod, b.endPeriod);
   if (pStart > pEnd) return null;
 
-  const weeks = intersectSorted(a.weeks, b.weeks);
+  const weeks = intersectWeeks(a.weeks, b.weeks);
   if (weeks.length === 0) return null;
 
   const periods: number[] = [];
@@ -135,7 +122,7 @@ export function conflictsWithOccupiedMap(
     for (let p = s.startPeriod; p <= s.endPeriod; p++) {
       const occWeeks = occupiedMap[makeSlotKey(s.day, p)];
       if (!occWeeks || occWeeks.length === 0) continue;
-      const common = intersectSorted(s.weeks, occWeeks);
+      const common = intersectWeeks(s.weeks, occWeeks);
       if (common.length > 0) {
         hits.push({ day: s.day, period: p, weeks: common });
       }
@@ -314,7 +301,7 @@ export function filterStage2Candidates(
       continue;
     }
 
-    if (query.hideFull && sec.remaining <= 0 && sec.capacity > 0) {
+    if (query.hideFull && sec.remaining === 0 && (sec.capacity > 0 || !!sec.fetchedAt)) {
       droppedByPreference++;
       continue;
     }

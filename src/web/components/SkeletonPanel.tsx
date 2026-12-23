@@ -1,3 +1,4 @@
+import { freshness } from '../store/refresh';
 import { useMemo, useState } from 'react';
 import {
   COURSE_NATURE_LABELS,
@@ -195,7 +196,7 @@ export function SkeletonPanel({
                   : sec.rawTimePlace;
                 return (
                   <option key={sec.id} value={sec.id}>
-                    [{sec.sectionNo}] {tStr} · {firstTime} ({sec.remaining}/{sec.capacity})
+                    [{sec.sectionNo}] {tStr} · {firstTime} ({freshness(sec)})
                     {conflictMark}
                   </option>
                 );
@@ -247,8 +248,8 @@ export function SkeletonPanel({
             <DownloadCloud className="w-3.5 h-3.5" />
           )}
           {portalOnline
-            ? '从已登录选课页拉取第 1 阶段（必选/限选）'
-            : '连接选课页并拉取第 1 阶段（必选/限选）'}
+            ? '从已登录选课页刷新第 1 阶段（必选/限选）'
+            : '连接选课页并刷新第 1 阶段（必选/限选）'}
         </button>
       </div>
 

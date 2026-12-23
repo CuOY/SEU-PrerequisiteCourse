@@ -1,3 +1,4 @@
+import { freshness } from '../store/refresh';
 import {
   COURSE_NATURE_LABELS,
   WEEKDAY_LABELS,
@@ -88,8 +89,8 @@ export function DetailPanel({
             <span>{section.teachers.join('、') || '未安排教师'}</span>
           </div>
           <div className="text-slate-600 tabular-nums">
-            容量 {section.capacity} · 已选 {section.enrolled} · 剩{' '}
-            <strong className="text-slate-900">{section.remaining}</strong>
+            容量 {section.capacity} · 已选 {section.enrolled < 0 ? '未知' : section.enrolled} · 剩{' '}
+            <strong className="text-slate-900">{freshness(section)}</strong>
           </div>
         </div>
 

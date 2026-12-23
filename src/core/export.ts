@@ -46,13 +46,13 @@ export function generateSelectionCsv(
     '上课时间与地点',
     '容量/已选/剩余',
     '开课单位',
-    '备注',
+    '备注', '余量获取时间',
   ];
 
   const rows: string[][] = [header];
   for (const s of ordered) {
     const subTag = s.sportName ?? s.generalCategory ?? '';
-    const capInfo = `${s.capacity}/${s.enrolled}/${s.remaining}`;
+    const capInfo = [s.capacity || '未知', s.enrolled < 0 ? '未知' : s.enrolled, s.remaining < 0 || (!s.fetchedAt && !s.capacity && !s.remaining) ? '未知' : s.remaining].join('/');
     const remarks = [
       ...s.remarks,
       s.genderLimit === 'male' ? '限男' : s.genderLimit === 'female' ? '限女' : '',
@@ -75,7 +75,7 @@ export function generateSelectionCsv(
           .join('；'),
       capInfo,
       s.department,
-      remarks,
+      remarks, s.fetchedAt || '未知',
     ]);
   }
 
@@ -92,7 +92,7 @@ export function generateSelectionCsv(
       meta.selectionWindow ?? '',
       '',
       meta.schoolName,
-      `导出时间 ${new Date().toLocaleString('zh-CN')}`,
+      `导出时间 ${new Date().toLocaleString('zh-CN')}`, '',
     ]);
   }
 
@@ -158,18 +158,30 @@ export function validateCourseSnapshot(
     return { ok: false, error: '缺少 sections 课程教学班数组' };
   }
 
+  if (obj.exclusiveGroups && (!Array.isArray(obj.exclusiveGroups) || !obj.exclusiveGroups.every(g => g && Array.isArray(g.courseCodes)))) {
+    return { ok:false, error:'课程互斥组格式错误' };
+  }
+  const ids = new Map<string,string>();
   for (let i = 0; i < obj.sections.length; i++) {
     const item = obj.sections[i] as Record<string, unknown> | null;
     if (
       !item ||
       typeof item !== 'object' ||
-      typeof item.id !== 'string' ||
+      typeof item.id !== 'string' || !item.id || item.id === '__proto__' ||
+      (item.sources != null && !Array.isArray(item.sources)) ||
+      typeof item.credits !== 'number' ||
       typeof item.courseCode !== 'string' ||
       typeof item.courseName !== 'string' ||
-      !Array.isArray(item.sessions)
+      typeof item.sectionNo !== 'string' || !Array.isArray(item.teachers) || !Array.isArray(item.remarks) ||
+      !Array.isArray(item.sessions) || !item.sessions.every(m => m && Array.isArray(m.weeks) && m.weeks.every((w: number) => Number.isInteger(w) && w > 0) &&
+        Number.isInteger(m.day) && m.day >= 1 && m.day <= 7 && Number.isInteger(m.startPeriod) &&
+        Number.isInteger(m.endPeriod) && m.startPeriod > 0 && m.endPeriod >= m.startPeriod && m.endPeriod <= 30)
     ) {
       return { ok: false, error: `第 ${i + 1} 条教学班记录缺少必要字段 (id/courseCode/courseName/sessions)` };
     }
+    const key = JSON.stringify([item.courseCode,item.sectionNo]);
+    if (ids.has(item.id) && ids.get(item.id) !== key) return {ok:false,error:'教学班 ID 重复且课程号或班号不同'};
+    ids.set(item.id,key);
   }
 
   const snapshot: CourseSnapshot = {

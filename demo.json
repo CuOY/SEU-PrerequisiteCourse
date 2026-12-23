@@ -1,0 +1,643 @@
+{
+  "schemaVersion": "1.0.0",
+  "meta": {
+    "schoolId": "seu",
+    "schoolName": "东南大学",
+    "semester": "模拟春季",
+    "batchName": "离线演示 · 虚构数据",
+    "campus": "九龙湖",
+    "allowCrossCampus": false,
+    "allowConflict": false,
+    "capturedAt": "",
+    "stage": "full"
+  },
+  "sections": [
+    {
+      "id": "MA#01",
+      "courseCode": "MA",
+      "sectionNo": "01",
+      "courseName": "高等数学",
+      "nature": "compulsory",
+      "sourceTab": "recommended",
+      "credits": 3,
+      "teachers": [
+        "张老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 2,
+          "startPeriod": 6,
+          "endPeriod": 7,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期二 6-7节 模拟教室",
+      "capacity": 40,
+      "enrolled": 30,
+      "remaining": 10,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "MA#02",
+      "courseCode": "MA",
+      "sectionNo": "02",
+      "courseName": "高等数学",
+      "nature": "compulsory",
+      "sourceTab": "recommended",
+      "credits": 3,
+      "teachers": [
+        "李老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 1,
+          "startPeriod": 6,
+          "endPeriod": 7,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期一 6-7节 模拟教室",
+      "capacity": 40,
+      "enrolled": 31,
+      "remaining": 9,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "MA#03",
+      "courseCode": "MA",
+      "sectionNo": "03",
+      "courseName": "高等数学",
+      "nature": "compulsory",
+      "sourceTab": "recommended",
+      "credits": 3,
+      "teachers": [
+        "王老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 3,
+          "startPeriod": 1,
+          "endPeriod": 2,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期三 1-2节 模拟教室",
+      "capacity": 40,
+      "enrolled": 40,
+      "remaining": 0,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "EN#01",
+      "courseCode": "EN",
+      "sectionNo": "01",
+      "courseName": "英语",
+      "nature": "compulsory",
+      "sourceTab": "recommended",
+      "credits": 3,
+      "teachers": [
+        "张老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 4,
+          "startPeriod": 3,
+          "endPeriod": 4,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期四 3-4节 模拟教室",
+      "capacity": 40,
+      "enrolled": 30,
+      "remaining": 10,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "EN#02",
+      "courseCode": "EN",
+      "sectionNo": "02",
+      "courseName": "英语",
+      "nature": "compulsory",
+      "sourceTab": "recommended",
+      "credits": 3,
+      "teachers": [
+        "李老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 5,
+          "startPeriod": 3,
+          "endPeriod": 4,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期五 3-4节 模拟教室",
+      "capacity": 40,
+      "enrolled": 31,
+      "remaining": 9,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "EN#03",
+      "courseCode": "EN",
+      "sectionNo": "03",
+      "courseName": "英语",
+      "nature": "compulsory",
+      "sourceTab": "recommended",
+      "credits": 3,
+      "teachers": [
+        "王老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 3,
+          "startPeriod": 3,
+          "endPeriod": 4,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期三 3-4节 模拟教室",
+      "capacity": 40,
+      "enrolled": 37,
+      "remaining": 3,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "PE#01",
+      "courseCode": "PE",
+      "sectionNo": "01",
+      "courseName": "体育",
+      "nature": "pe",
+      "sourceTab": "pe",
+      "credits": 1,
+      "teachers": [
+        "张老师"
+      ],
+      "sportName": "羽毛球",
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 2,
+          "startPeriod": 6,
+          "endPeriod": 7,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期二 6-7节 模拟教室",
+      "capacity": 40,
+      "enrolled": 30,
+      "remaining": 10,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "PE#02",
+      "courseCode": "PE",
+      "sectionNo": "02",
+      "courseName": "体育",
+      "nature": "pe",
+      "sourceTab": "pe",
+      "credits": 1,
+      "teachers": [
+        "李老师"
+      ],
+      "sportName": "网球",
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 5,
+          "startPeriod": 6,
+          "endPeriod": 7,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期五 6-7节 模拟教室",
+      "capacity": 40,
+      "enrolled": 31,
+      "remaining": 9,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "PE#03",
+      "courseCode": "PE",
+      "sectionNo": "03",
+      "courseName": "体育",
+      "nature": "pe",
+      "sourceTab": "pe",
+      "credits": 1,
+      "teachers": [
+        "王老师"
+      ],
+      "sportName": "游泳",
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 6,
+          "startPeriod": 1,
+          "endPeriod": 2,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期六 1-2节 模拟教室",
+      "capacity": 40,
+      "enrolled": 40,
+      "remaining": 0,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "CS#01",
+      "courseCode": "CS",
+      "sectionNo": "01",
+      "courseName": "计算机基础",
+      "nature": "compulsory",
+      "sourceTab": "recommended",
+      "credits": 3,
+      "teachers": [
+        "张老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 1,
+          "startPeriod": 9,
+          "endPeriod": 10,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期一 9-10节 模拟教室",
+      "capacity": 40,
+      "enrolled": 30,
+      "remaining": 10,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": true
+    },
+    {
+      "id": "CS#02",
+      "courseCode": "CS",
+      "sectionNo": "02",
+      "courseName": "计算机基础",
+      "nature": "compulsory",
+      "sourceTab": "recommended",
+      "credits": 3,
+      "teachers": [
+        "李老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 3,
+          "startPeriod": 9,
+          "endPeriod": 10,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期三 9-10节 模拟教室",
+      "capacity": 40,
+      "enrolled": 31,
+      "remaining": 9,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "ART#01",
+      "courseCode": "ART",
+      "sectionNo": "01",
+      "courseName": "艺术欣赏",
+      "nature": "general",
+      "sourceTab": "general",
+      "credits": 1,
+      "teachers": [
+        "张老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 4,
+          "startPeriod": 6,
+          "endPeriod": 7,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期四 6-7节 模拟教室",
+      "capacity": 40,
+      "enrolled": 30,
+      "remaining": 10,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    },
+    {
+      "id": "ART#02",
+      "courseCode": "ART",
+      "sectionNo": "02",
+      "courseName": "艺术欣赏",
+      "nature": "general",
+      "sourceTab": "general",
+      "credits": 1,
+      "teachers": [
+        "李老师"
+      ],
+      "campus": "九龙湖",
+      "department": "模拟学院",
+      "sessions": [
+        {
+          "day": 6,
+          "startPeriod": 6,
+          "endPeriod": 7,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ],
+          "weekLabel": "1-16周",
+          "room": "模拟教室"
+        }
+      ],
+      "rawTimePlace": "1-16周 星期六 6-7节 模拟教室",
+      "capacity": 40,
+      "enrolled": 31,
+      "remaining": 9,
+      "genderLimit": "none",
+      "remarks": [],
+      "isPreEnrolled": false
+    }
+  ]
+}

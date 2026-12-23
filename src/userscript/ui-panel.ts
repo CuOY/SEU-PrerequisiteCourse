@@ -1,7 +1,7 @@
 import type { PortalAdapter } from './adapters/types';
 import { SCRIPT_VERSION } from './bridge-host';
 
-const ONLINE_PLANNER_URL = 'https://weier1493.github.io/SEU-PrerequisiteCourse/';
+
 
 function triggerDownloadJson(filename: string, data: unknown): void {
   const blob = new Blob([JSON.stringify(data, null, 2)], {
@@ -110,12 +110,12 @@ export function mountPortalPanel(adapter: PortalAdapter): {
       </div>
       <div class="body">
         <div id="metaBox" class="meta">等待学习选课接口…</div>
-        <button id="btnOpenOnline" class="btn primary" type="button">打开在线排课器 (GitHub Pages)</button>
+
         <button id="btnStage1" class="btn" type="button">1. 导出第 1 阶段快照 (JSON)</button>
         <button id="btnExportAll" class="btn" type="button">2. 导出已捕获全部课程 (JSON)</button>
         <button id="btnProbe" class="btn" type="button">3. 复制脱敏接口样本（校准用）</button>
         <div id="toastBox" class="toast"></div>
-        <div class="foot">已开启跨标签页联动：打开在线版或本地 xuanke-planner.html 即可触发两阶段按需拉取。绝不调用选课/退选接口。</div>
+        <div class="foot">已开启跨标签页联动：打开本地 xuanke-planner.html 即可触发两阶段按需拉取。绝不调用选课/退选接口。</div>
       </div>
     </div>
   `;
@@ -124,14 +124,12 @@ export function mountPortalPanel(adapter: PortalAdapter): {
   const header = shadow.getElementById('toggleHeader')!;
   const metaBox = shadow.getElementById('metaBox')!;
   const toastBox = shadow.getElementById('toastBox')!;
-  const btnOpenOnline = shadow.getElementById('btnOpenOnline') as HTMLButtonElement;
+
   const btnStage1 = shadow.getElementById('btnStage1') as HTMLButtonElement;
   const btnExportAll = shadow.getElementById('btnExportAll') as HTMLButtonElement;
   const btnProbe = shadow.getElementById('btnProbe') as HTMLButtonElement;
 
-  btnOpenOnline.addEventListener('click', () => {
-    window.open(ONLINE_PLANNER_URL, '_blank', 'noopener');
-  });
+
 
   const showToast = (msg: string) => {
     toastBox.textContent = msg;

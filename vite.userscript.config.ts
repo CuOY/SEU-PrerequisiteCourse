@@ -7,25 +7,20 @@ const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8')
 };
 
 const REPO_URL = 'https://github.com/weier1493/SEU-PrerequisiteCourse';
-const DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/seu-xuanke-bridge.user.js`;
+
 
 const USERSCRIPT_BANNER = `// ==UserScript==
-// @name         SEU 选课助手桥接器 (只读两阶段采集)
+// @name         SEU 选课助手本地桥接器 (只读两阶段采集)
 // @namespace    ${REPO_URL}
 // @version      ${pkg.version}
-// @description  面向东南大学选课系统(newxk.urp.seu.edu.cn)的轻量只读数据采集与跨标签页桥接脚本：先拉必选/限选定骨架，再按无冲突空槽定向拉取体育/任选/通选；绝不触发任何选课/退选操作。
+// @description  面向东南大学选课系统(newxk.urp.seu.edu.cn)的轻量只读数据采集与跨标签页桥接脚本：先拉必选/限选定骨架，再按栏目定向拉取体育/任选/通选；绝不触发任何选课/退选操作。
 // @author       yanamiWe1er
 // @homepageURL  ${REPO_URL}
 // @supportURL   ${REPO_URL}/issues
-// @updateURL    ${DOWNLOAD_URL}
-// @downloadURL  ${DOWNLOAD_URL}
+// @updateURL    none
+// @downloadURL  none
 // @match        https://newxk.urp.seu.edu.cn/*
-// @match        https://weier1493.github.io/SEU-PrerequisiteCourse/*
-// @match        https://*.github.io/*
-// @match        http://localhost:*/*
-// @match        http://127.0.0.1:*/*
-// @match        file:///*xuanke-planner*.html*
-// @match        file:///*index.html*
+// @match        file:///*/xuanke-planner.html
 // @run-at       document-start
 // @grant        GM_setValue
 // @grant        GM_getValue

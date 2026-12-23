@@ -1,3 +1,4 @@
+import { freshness, seats } from '../store/refresh';
 import { useMemo, useState } from 'react';
 import {
   COURSE_NATURE_LABELS,
@@ -8,7 +9,6 @@ import {
   type CourseCategoryTab,
   type CourseNature,
   type ExclusiveGroup,
-  type OccupiedSlotMap,
   type Stage2FetchStats,
   type Stage2FilterQuery,
   type TeachingSection,
@@ -25,7 +25,6 @@ interface Stage2PanelProps {
   allSections: TeachingSection[];
   selectedIds: Set<string>;
   selectedSections: TeachingSection[];
-  occupiedMap: OccupiedSlotMap;
   allExclusiveGroups: ExclusiveGroup[];
   availableSlots: AvailableSlotSummary[];
   activeSlotFilter: string;
@@ -50,7 +49,6 @@ export function Stage2Panel({
   allSections,
   selectedIds,
   selectedSections,
-  occupiedMap,
   allExclusiveGroups,
   availableSlots,
   activeSlotFilter,
@@ -64,7 +62,8 @@ export function Stage2Panel({
 }: Stage2PanelProps) {
   // Stage-2 fetch query builder state (default to single category for progressive conflict-free picking)
   const [targetTabs, setTargetTabs] = useState<CourseCategoryTab[]>(['pe']);
-  const [excludeConflictsOnPull, setExcludeConflictsOnPull] = useState(true);
+  const [limit, setLimit] = useState(80);
+  const [teacher, setTeacher] = useState('');
   const [avoidEarly8am, setAvoidEarly8am] = useState(false);
   const [avoidEvening, setAvoidEvening] = useState(false);
   const [studentGender, setStudentGender] = useState<'all' | 'male' | 'female'>('all');
@@ -92,14 +91,19 @@ export function Stage2Panel({
   }, [stage2Candidates, natureFilter]);
 
   const filteredCandidates = useMemo(() => {
+    const selected = selectedSections.map(s => ({s, peers:getExclusivePeerCodes(s.courseCode, allExclusiveGroups)}));
     return stage2Candidates
       .map((sec) => {
-        const peerCodes = getExclusivePeerCodes(sec.courseCode, allExclusiveGroups);
-        const conflicts = findSectionConflicts(sec, selectedSections, peerCodes);
+        const kept = selected.filter(x => !x.peers.has(sec.courseCode)).map(x => x.s);
+        const conflicts = findSectionConflicts(sec, kept);
         return { sec, conflicts };
       })
       .filter(({ sec, conflicts }) => {
         if (natureFilter !== 'all' && sec.nature !== natureFilter) return false;
+        if (teacher && !sec.teachers.join(' ').includes(teacher)) return false;
+        if (hideFull && seats(sec) === '已满') return false;
+        if (avoidEarly8am && sec.sessions.some(m => m.startPeriod <= 2)) return false;
+        if (avoidEvening && sec.sessions.some(m => m.endPeriod >= 11)) return false;
         if (onlyConflictFreeLocal && conflicts.length > 0 && !selectedIds.has(sec.id)) return false;
         if (studentGender === 'female' && sec.genderLimit === 'male') return false;
         if (studentGender === 'male' && sec.genderLimit === 'female') return false;
@@ -131,7 +135,7 @@ export function Stage2Panel({
     selectedSections,
     selectedIds,
     natureFilter,
-    onlyConflictFreeLocal,
+    onlyConflictFreeLocal, teacher, hideFull, avoidEarly8am, avoidEvening,
     studentGender,
     subCategoryFilter,
     activeSlotFilter,
@@ -147,13 +151,7 @@ export function Stage2Panel({
     if (targetTabs.length === 0) return;
     const query: Stage2FilterQuery = {
       targetTabs,
-      occupiedMap,
-      excludeConflicts: excludeConflictsOnPull,
-      avoidEarly8am,
-      avoidEvening,
-      hideMaleOnly: studentGender === 'female',
-      hideFemaleOnly: studentGender === 'male',
-      hideFull,
+      occupiedMap: {}, excludeConflicts: false,
       maxPagesPerTab: 10,
     };
     onPullStage2(query);
@@ -167,10 +165,10 @@ export function Stage2Panel({
           <div>
             <div className="text-xs font-semibold text-emerald-950 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-              第 2 阶段：按当前空槽定向拉取
+              第 2 阶段：刷新栏目
             </div>
             <p className="text-[11px] text-emerald-900/75 mt-0.5">
-              将你当前已选课的时间占位发给油猴，拉取时流式剔除冲突项与不需要的类别。
+              获取整栏教学班，勾选条件仅影响本地显示。
             </p>
           </div>
         </div>
@@ -178,7 +176,7 @@ export function Stage2Panel({
         {/* Progressive selection tip */}
         <div className="rounded-lg bg-white/85 border border-emerald-200/90 px-2.5 py-1.5 text-[11px] text-emerald-950 leading-relaxed">
           <span className="font-semibold text-emerald-700">使用建议：</span>
-          每次只勾选<strong>一类</strong>课程拉取，先在下方选定该类课程上表后，再拉取下一类课程——这样后续拉取会自动避开你刚排好的时段，避免跨类冲突。
+          切换方案后自动重算冲突。余量为采集快照。
         </div>
 
         {/* Target tabs */}
@@ -204,15 +202,7 @@ export function Stage2Panel({
 
         {/* Filter toggles */}
         <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-700">
-          <label className="inline-flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={excludeConflictsOnPull}
-              onChange={(e) => setExcludeConflictsOnPull(e.target.checked)}
-              className="accent-emerald-600"
-            />
-            仅保留无冲突课程
-          </label>
+          <input placeholder="教师姓名" value={teacher} onChange={e => setTeacher(e.target.value)} className="border rounded px-2"/>
           <label className="inline-flex items-center gap-1.5 cursor-pointer">
             <input
               type="checkbox"
@@ -281,8 +271,8 @@ export function Stage2Panel({
             <Filter className="w-3.5 h-3.5" />
           )}
           {portalOnline
-            ? '按当前空槽从选课页定向拉取'
-            : '连接选课页并按空槽定向拉取'}
+            ? '手动刷新所选栏目'
+            : '连接选课页并刷新栏目'}
         </button>
 
         {selectedSections.length === 0 && (
@@ -295,19 +285,7 @@ export function Stage2Panel({
           <div className="text-[11px] rounded-lg bg-white/90 border border-emerald-200/80 px-2.5 py-1.5 text-slate-700 space-y-0.5">
             <div>
               扫描 <strong className="tabular-nums">{lastStage2Stats.scannedRaw}</strong> 条 →
-              冲突剔除{' '}
-              <strong className="text-rose-600 tabular-nums">
-                {lastStage2Stats.droppedByConflict}
-              </strong>{' '}
-              → 偏好过滤{' '}
-              <strong className="text-amber-600 tabular-nums">
-                {lastStage2Stats.droppedByPreference}
-              </strong>{' '}
-              → 保留{' '}
-              <strong className="text-emerald-700 tabular-nums">
-                {lastStage2Stats.keptAfterFilter}
-              </strong>{' '}
-              条
+              去重 {lastStage2Stats.keptAfterFilter} 班 · 当前隐藏 {stage2Candidates.length-filteredCandidates.length} 班
             </div>
             {lastStage2Stats.warnings.map((w, idx) => (
               <div key={idx} className="text-[10px] text-slate-500">
@@ -322,7 +300,7 @@ export function Stage2Panel({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-slate-800">
-            已缓存候选课（显示 {filteredCandidates.length} / {stage2Candidates.length}）
+            候选 {stage2Candidates.length} · 匹配 {filteredCandidates.length} · 隐藏 {stage2Candidates.length-filteredCandidates.length}
           </span>
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
             <input
@@ -419,7 +397,7 @@ export function Stage2Panel({
         {stage2Candidates.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center text-xs text-slate-500 space-y-1">
             <div className="font-medium text-slate-700">尚未拉取第 2 阶段候选课</div>
-            <div>点击上方绿色按钮「按当前空槽定向拉取」，即可只加载无冲突的体育/任选/通选课。</div>
+            <div>点击上方绿色按钮「刷新栏目」，即可加载体育/任选/通选课。</div>
           </div>
         ) : filteredCandidates.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
@@ -427,7 +405,7 @@ export function Stage2Panel({
           </div>
         ) : (
           <div className="space-y-1.5 max-h-[460px] overflow-y-auto pr-1">
-            {filteredCandidates.map(({ sec, conflicts }) => {
+            {filteredCandidates.slice(0,limit).map(({ sec, conflicts }) => {
               const isSelected = selectedIds.has(sec.id);
               const hasConflict = conflicts.length > 0;
               const title = sec.sportName
@@ -485,7 +463,7 @@ export function Stage2Panel({
                         <span>{sec.teachers.join('、') || '未定教师'}</span>
                         <span>{sec.credits} 分</span>
                         <span className="tabular-nums text-slate-500">
-                          余 {sec.remaining}/{sec.capacity}
+                          {freshness(sec)}
                         </span>
                       </div>
                       <div className="mt-0.5 text-[10px] text-slate-500 leading-snug">
@@ -548,6 +526,7 @@ export function Stage2Panel({
                 </div>
               );
             })}
+            {limit < filteredCandidates.length && <button className="text-blue-700" onClick={()=>setLimit(limit+80)}>继续显示 80 班</button>}
           </div>
         )}
       </div>

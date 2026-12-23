@@ -133,16 +133,7 @@ export function BridgeGuideModal({
                 <strong>「允许访问文件网址」</strong>，然后刷新本页面。
               </p>
               <p className="text-[11px] text-amber-900/80">
-                如果你不想改此权限，也可以直接访问免配置在线版{' '}
-                <a
-                  href="https://weier1493.github.io/SEU-PrerequisiteCourse/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline font-semibold"
-                >
-                  weier1493.github.io/SEU-PrerequisiteCourse
-                </a>
-                ，或在选课页油猴浮窗导出 JSON 再导入本页。
+                也可以在选课页油猴浮窗导出 JSON 再导入本页。
               </p>
             </div>
           )}

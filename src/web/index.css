@@ -20,3 +20,14 @@
     border-color: #cbd5e1 !important;
   }
 }
+
+.smart input, .smart select, .smart button {
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  margin: 3px 3px 3px 0;
+}
+.smart summary, .smart button { cursor: pointer; }
+.smart button { background: #eff6ff; color: #1d4ed8; }
+.smart button:hover { background: #dbeafe; }
+.smart button:disabled { opacity: .6; }

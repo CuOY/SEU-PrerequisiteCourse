@@ -1,4 +1,5 @@
 import {
+  validateCourseSnapshot,
   SCHEMA_VERSION,
   detectAutoExclusiveGroups,
   getExclusivePeerCodes,
@@ -17,6 +18,8 @@ export interface SavedPlan {
 }
 
 export interface PlannerPersistedState {
+  options?: import('../optimizer').Options;
+  notes?: string[];
   version: string;
   meta: BatchMeta;
   sectionsById: Record<string, TeachingSection>;
@@ -125,10 +128,18 @@ export function buildInitialStateFromSnapshot(snapshot: CourseSnapshot): Planner
   };
 }
 
+export function validOptions(state: PlannerPersistedState) {
+  const o = state.options;
+  if (!o) return true;
+  const validIds = (ids: string[]) => Array.isArray(ids) && ids.every(id => Object.hasOwn(state.sectionsById,id));
+  return validIds(o.locks) && validIds(o.disabled) && o.choices && typeof o.choices === 'object' &&
+    Object.values(o.choices).every(validIds) && Array.isArray(o.weights) && o.weights.length === 12 &&
+    o.weights.every(Number.isFinite) && [o.required,o.optional,o.banned,o.prefer,o.avoid,o.blocked,o.campus,o.gender,o.min,o.max].every(v => typeof v === 'string');
+}
+
+let protectedCache = false;
 export function loadPersistedState(): PlannerPersistedState {
   try {
-    // Clean up legacy v1 cache that previously held demo data
-    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as PlannerPersistedState;
@@ -137,28 +148,36 @@ export function loadPersistedState(): PlannerPersistedState {
         parsed.meta &&
         parsed.sectionsById &&
         Array.isArray(parsed.plans) &&
-        parsed.plans.length > 0
+        parsed.plans.length > 0 && parsed.plans.every(p => typeof p.name === 'string' && Array.isArray(p.selectedIds) &&
+          p.selectedIds.every(id => Object.hasOwn(parsed.sectionsById,id))) &&
+        validOptions(parsed) &&
+        Array.isArray(parsed.customExclusiveGroups) &&
+        validateCourseSnapshot({meta:parsed.meta,sections:Object.values(parsed.sectionsById),exclusiveGroups:parsed.customExclusiveGroups}).ok
       ) {
         return parsed;
       }
+      protectedCache = true;
     }
   } catch {
-    // localStorage may be unavailable in strict file:// or privacy contexts
+    protectedCache = true;
   }
   return createEmptyPlannerState();
 }
 
-export function savePersistedState(state: PlannerPersistedState): void {
+export function savePersistedState(state: PlannerPersistedState): string {
+  if (protectedCache) return '缓存损坏或不可访问，已停止覆盖。请先导出备份，再清空缓存。';
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return '';
   } catch {
-    // Ignore storage quota or file:// restrictions cleanly
+    return '存储空间不足或写入被拒绝，旧缓存已保留。请导出 JSON 备份。';
   }
 }
 
 export function clearPersistedState(): void {
   try {
     window.localStorage.removeItem(STORAGE_KEY);
+    protectedCache = false;
     window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
     // ignore

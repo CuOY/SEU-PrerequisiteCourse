@@ -1,3 +1,5 @@
+import { Planner } from './components/Planner';
+import { refresh } from './store/refresh';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildOccupiedMap,
@@ -18,6 +20,7 @@ import {
   loadPersistedState,
   pickDefaultCompulsoryIds,
   savePersistedState,
+  validOptions,
   toggleSectionInIds,
   type PlannerPersistedState,
   type SavedPlan,
@@ -66,6 +69,12 @@ export function App() {
 
   const [isPullingStage1, setIsPullingStage1] = useState(false);
   const [isPullingStage2, setIsPullingStage2] = useState(false);
+  const [storageError, setStorageError] = useState('');
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick(n => n + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err' | 'info'; text: string } | null>(null);
 
   const [checklistOpen, setChecklistOpen] = useState(false);
@@ -82,7 +91,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    savePersistedState(state);
+    setStorageError(savePersistedState(state));
   }, [state]);
 
   const showNotice = (type: 'ok' | 'err' | 'info', text: string) => {
@@ -173,9 +182,11 @@ export function App() {
   // Stage 1: pull compulsory + limited skeleton strictly from live portal
   const handlePullStage1 = async () => {
     setIsPullingStage1(true);
+    const fail = () => setState(prev => refresh(prev, [], ['enrolled','recommended'], [], ['刷新失败，已保留旧数据']));
     try {
       const isLive = await ensureLivePortalReady();
       if (!isLive) {
+        fail();
         showNotice(
           'err',
           '未检测到在线的东大选课页：请先登录 https://newxk.urp.seu.edu.cn/ 并点击一次「系统推荐课程」，再回来点击拉取（也可点右上角「导入 JSON」载入已有快照）。',
@@ -183,55 +194,47 @@ export function App() {
         return;
       }
       const snapshot = await bridgeClient.fetchStage1();
-      if (snapshot.sections.length === 0) {
-        showNotice(
-          'err',
-          '未拉取到必选/限选课程：请先在东大选课页点一下「系统推荐课程」让油猴学习接口模板，再重试。',
-        );
-        return;
-      }
-      setState(buildInitialStateFromSnapshot(snapshot));
-      showNotice('ok', `已从选课页拉取第 1 阶段快照（${snapshot.sections.length} 条教学班）。`);
+      if (state.meta.batchId && snapshot.meta.batchId && state.meta.batchId !== snapshot.meta.batchId)
+        throw new Error('批次已变更，请先导出原方案再清空工作台');
+      setState(prev => refresh(prev, snapshot.sections, ['enrolled','recommended'], snapshot.completeTabs || [], snapshot.warnings || [], snapshot.meta));
+      showNotice(snapshot.warnings?.length ? 'info' : 'ok', `已从选课页拉取第 1 阶段快照（${snapshot.sections.length} 条教学班）。`);
       setActiveSlotFilter('all');
     } catch (err) {
+      fail();
       showNotice('err', (err as Error).message);
     } finally {
       setIsPullingStage1(false);
     }
   };
 
-  // Stage 2: on-demand conflict-free & preference-filtered pull strictly from live portal
+  // Keep source rows independent of the active plan.
   const handlePullStage2 = async (query: Stage2FilterQuery) => {
     setIsPullingStage2(true);
+    const fail = () => setState(prev => refresh(prev, [], query.targetTabs, [], ['刷新失败，已保留旧数据']));
     try {
       const isLive = await ensureLivePortalReady();
       if (!isLive) {
+        fail();
         showNotice(
           'err',
           '未检测到在线的东大选课页：请确认选课页面仍处于登录状态，且已点开过目标栏目（如「体育项目」「通选课」），再重试。',
         );
         return;
       }
+      if (state.meta.batchId && bridgeState.heartbeat?.batchId && state.meta.batchId !== bridgeState.heartbeat.batchId)
+        throw new Error('批次已变更，请先备份并清空工作台');
       const result = await bridgeClient.fetchStage2(query);
 
-      setState((prev) => {
-        const merged = { ...prev.sectionsById };
-        for (const sec of result.sections) {
-          merged[sec.id] = sec;
-        }
-        return {
-          ...prev,
-          sectionsById: merged,
-          lastStage2Stats: result.stats,
-        };
-      });
+      setState(prev => ({ ...refresh(prev, result.sections, query.targetTabs,
+        result.stats.completeTabs || [], result.stats.warnings), lastStage2Stats: result.stats }));
 
       setActiveSlotFilter('all');
       showNotice(
-        'ok',
-        `已从选课页完成第 2 阶段按需拉取：扫描 ${result.stats.scannedRaw} 条，剔除冲突 ${result.stats.droppedByConflict} 条，保留 ${result.stats.keptAfterFilter} 条并已缓存到本地。`,
+        result.stats.warnings.length ? 'info' : 'ok',
+        `已从选课页完成第 2 阶段按需拉取：扫描 ${result.stats.scannedRaw} 条，去重后 ${result.stats.keptAfterFilter} 个教学班。`,
       );
     } catch (err) {
+      fail();
       showNotice('err', (err as Error).message);
     } finally {
       setIsPullingStage2(false);
@@ -299,7 +302,7 @@ export function App() {
   // JSON Snapshot Export / Import
   const handleExportSnapshot = () => {
     const snapshot = buildSnapshotFromState(state);
-    const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+    const blob = new Blob([JSON.stringify({ ...snapshot, plans: state.plans, activePlanId: state.activePlanId, options: state.options }, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -322,7 +325,17 @@ export function App() {
         showNotice('err', `JSON 导入失败：${validated.error}`);
         return;
       }
-      setState(buildInitialStateFromSnapshot(validated.snapshot));
+      if (allSections.length && !confirm('导入会替换当前数据库和方案，已备份并继续？')) return;
+      const next = buildInitialStateFromSnapshot(validated.snapshot);
+      const backup = raw as Partial<PlannerPersistedState>;
+      if (backup.plans?.length) {
+        if (!backup.plans.every(p => typeof p.name === 'string' && p.selectedIds.every(id => Object.hasOwn(next.sectionsById,id)))) throw new Error('方案引用缺失教学班');
+        next.plans = backup.plans;
+        next.activePlanId = backup.plans.find(p => p.id === backup.activePlanId)?.id || backup.plans[0].id;
+        next.options = backup.options;
+        if (!validOptions(next)) throw new Error('排课偏好损坏，请检查快照');
+      }
+      setState(next);
       setActiveSlotFilter('all');
       showNotice(
         'ok',
@@ -474,7 +487,9 @@ export function App() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-4 pt-4 space-y-4">
-        {/* Toast Notice */}
+        <Planner state={state} setState={setState} groups={allExclusiveGroups} rows={allSections}/>
+        {storageError && <p className="text-red-700">{storageError}</p>}
+        {!!state.notes?.length && <div className="bg-amber-50 p-2 text-xs max-h-24 overflow-auto">{state.notes.map((n,i) => <p key={i}>{n}</p>)}</div>}
         {notice && (
           <div
             className={`rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3 border no-print ${
@@ -764,9 +779,9 @@ export function App() {
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                    <div className="font-semibold text-slate-800">2. 逐类按空槽拉取</div>
+                    <div className="font-semibold text-slate-800">2. 逐类刷新</div>
                     <div className="text-[11px] text-slate-500 mt-1">
-                      建议每次先拉一类（如体育），选定上表后再拉下一类（任选/通选），自动避开已选时段。
+                      建议每次先拉一类（如体育），选定上表后再拉下一类（任选/通选），本地动态筛选。
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -884,12 +899,11 @@ export function App() {
                 />
               )}
 
-              {sideTab === 'stage2' && (
+              <div hidden={sideTab !== 'stage2'}>
                 <Stage2Panel
                   allSections={allSections}
                   selectedIds={selectedIdsSet}
                   selectedSections={selectedSections}
-                  occupiedMap={occupiedMap}
                   allExclusiveGroups={allExclusiveGroups}
                   availableSlots={availableSlots}
                   activeSlotFilter={activeSlotFilter}
@@ -901,7 +915,7 @@ export function App() {
                   onToggleSection={handleToggleSection}
                   onSelectSectionDetail={handleSelectSectionDetail}
                 />
-              )}
+              </div>
 
               {sideTab === 'detail' && (
                 <DetailPanel

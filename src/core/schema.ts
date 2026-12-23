@@ -1,5 +1,5 @@
 export const SCHEMA_VERSION = '1.0.0' as const;
-export const BRIDGE_PROTOCOL = 'seu-xuanke-v1' as const;
+export const BRIDGE_PROTOCOL = 'seu-xuanke-local-1.1' as const;
 
 export type CourseNature =
   | 'compulsory'
@@ -99,6 +99,10 @@ export interface TeachingSection {
   generalCategory?: string;
   sessions: MeetingSession[];
   rawTimePlace: string;
+  fetchedAt?: string;
+  sources?: CourseCategoryTab[];
+  missingFrom?: CourseCategoryTab[];
+  refreshError?: string;
   capacity: number;
   enrolled: number;
   remaining: number;
@@ -132,6 +136,8 @@ export interface ExclusiveGroup {
 }
 
 export interface CourseSnapshot {
+  warnings?: string[];
+  completeTabs?: CourseCategoryTab[];
   schemaVersion: string;
   meta: BatchMeta;
   sections: TeachingSection[];
@@ -159,6 +165,7 @@ export interface Stage2FilterQuery {
 }
 
 export interface Stage2FetchStats {
+  completeTabs?: CourseCategoryTab[];
   scannedRaw: number;
   keptAfterFilter: number;
   droppedByConflict: number;
